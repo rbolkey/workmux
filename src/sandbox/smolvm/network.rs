@@ -161,3 +161,36 @@ pub fn resolve_private_hosts(network: &NetworkConfig) -> PrivateHosts {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn network(yaml: &str) -> NetworkConfig {
+        serde_yaml::from_str(yaml).unwrap()
+    }
+
+    /// `localhost` resolves from the hosts file, `.invalid` never resolves
+    /// (RFC 6761), so neither needs the network.
+    const RULES: &str = "allowed_domains:\n\
+        - {host: localhost, allow_private_ips: true}\n\
+        - {host: '*.localhost', allow_private_ips: true}\n\
+        - {host: nowhere.invalid, allow_private_ips: true}\n\
+        - localhost.localdomain\n";
+
+    #[test]
+    fn test_only_exact_hosts_that_allow_private_ips_resolve_under_deny() {
+        let resolved = resolve_private_hosts(&network(&format!("policy: deny\n{RULES}")));
+        let hosts: Vec<&str> = resolved.iter().map(|(host, _)| host.as_str()).collect();
+        // The wildcard and the host without allow_private_ips aren't
+        // resolved; the host that doesn't resolve is left out.
+        assert_eq!(hosts, ["localhost"]);
+        assert!(
+            resolved[0].1.contains(&"127.0.0.1".parse().unwrap()),
+            "{resolved:?}"
+        );
+
+        let allowed = resolve_private_hosts(&network(&format!("policy: allow\n{RULES}")));
+        assert!(allowed.is_empty(), "{allowed:?}");
+    }
+}

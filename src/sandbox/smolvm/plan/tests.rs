@@ -1665,3 +1665,27 @@ fn test_each_pane_enters_its_own_worktrees_toolchain() {
     );
     assert_eq!(exec_env(&plan, "XDG_CACHE_HOME"), None);
 }
+
+#[test]
+fn test_a_forced_toolchain_the_default_branch_lacks_installs_nix_and_warms_nothing() {
+    // `toolchain: flake` with no flake.nix on the default branch: there is
+    // no shell to warm, so no context to mount.
+    let sandbox = SandboxConfig::default();
+    let mut input = claude_input(&sandbox);
+    input.pack.toolchain = toolchain_at_commit(&[]);
+    let plan = plan_launch(&input).unwrap();
+    let pack = &plan.pack.build;
+    assert!(pack.context.is_none());
+    assert!(!pack.steps[0].invocation.args.contains(&"-v".to_string()));
+    assert_eq!(
+        step_labels(&plan),
+        [
+            "create the base machine",
+            "start the base machine",
+            "add the guest user",
+            "install Nix",
+            "stop the base machine",
+            "pack the base machine",
+        ]
+    );
+}
