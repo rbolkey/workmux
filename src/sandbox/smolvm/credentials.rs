@@ -248,9 +248,31 @@ pub fn github_tokens(
         .collect()
 }
 
+/// Check, at config load, that under `policy: deny` `allowed_domains` opens
+/// each host a `credentials` entry lists. smolvm would refuse it only at
+/// create, in the pane.
+pub fn validate_allowed_hosts(sandbox: &SandboxConfig) -> Result<()> {
+    if sandbox.network.policy() != NetworkPolicy::Deny {
+        return Ok(());
+    }
+    let rules = sandbox.network.allowed_domain_rules();
+    for (name, entry) in sandbox.smolvm.credentials() {
+        for host in entry.hosts.iter().flatten() {
+            if !rules.iter().any(|rule| domain_matches(host, &rule.host)) {
+                bail!(
+                    "sandbox.smolvm.credentials.{name}: {host} isn't in \
+                     sandbox.network.allowed_domains, so smolvm can't bind {name} to it; \
+                     allow the host, or remove it"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Check that each `credentials` entry has hosts to bind. smolvm checks
-/// the hosts themselves at create: their form, and that the allowlist
-/// opens them.
+/// the hosts' form at create; [`validate_allowed_hosts`] that the
+/// allowlist opens them.
 pub fn validate(sandbox: &SandboxConfig) -> Result<()> {
     for (name, entry) in sandbox.smolvm.credentials() {
         if entry.hosts.as_ref().is_some_and(Vec::is_empty) {

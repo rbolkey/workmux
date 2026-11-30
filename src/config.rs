@@ -3398,6 +3398,7 @@ impl Config {
             .context("Invalid sandbox container config")?;
         if config.sandbox.uses_smolvm() {
             crate::sandbox::smolvm::network::validate_allowlist(&config.sandbox.network)?;
+            crate::sandbox::smolvm::credentials::validate_allowed_hosts(&config.sandbox)?;
         }
 
         Ok(config)
@@ -7037,6 +7038,34 @@ container:
         assert!(error.contains("allowed_domains"), "{error}");
         load("*.foo-bar.example.com", "smolvm").unwrap();
         load("foo_bar.example.com", "container").unwrap();
+    }
+
+    #[test]
+    fn smolvm_credential_hosts_deny_doesnt_allow_are_errors_when_the_config_loads() {
+        // smolvm refuses to create a machine with a credential for a host
+        // its allowlist doesn't open, which would fail in the pane.
+        let load = |policy: &str, host: &str| {
+            let global: Config = serde_yaml::from_str(&format!(
+                "sandbox:\n  backend: smolvm\n  network:\n    policy: {policy}\n    \
+                 allowed_domains: ['*.npmjs.org', api.example.com]\n  smolvm:\n    \
+                 credentials:\n      NPM_TOKEN: {{ hosts: ['{host}'] }}\n"
+            ))
+            .unwrap();
+            Config::merge_and_apply_defaults(
+                global,
+                Config::default(),
+                None,
+                std::path::Path::new(""),
+            )
+            .map_err(|error| format!("{error:#}"))
+        };
+        let error = load("deny", "npm.example.com").unwrap_err();
+        assert!(error.contains("NPM_TOKEN"), "{error}");
+        assert!(error.contains("npm.example.com"), "{error}");
+        assert!(error.contains("allowed_domains"), "{error}");
+        load("deny", "registry.npmjs.org").unwrap();
+        load("deny", "api.example.com").unwrap();
+        load("allow", "npm.example.com").unwrap();
     }
 
     #[test]
