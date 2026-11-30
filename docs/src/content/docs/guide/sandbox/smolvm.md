@@ -268,7 +268,7 @@ Some agents keep their login in their config directory: Claude's `.credentials.j
 
 ### Under `policy: deny`
 
-A built-in variable's hosts are narrowed to those in `allowed_domains`. If none is allowed, the variable isn't passed, with a note. Git's header needs `github.com` in `allowed_domains`. smolvm refuses to create a machine whose `credentials` list a host that isn't allowed, since the machine couldn't reach it.
+A built-in variable's hosts are narrowed to those in `allowed_domains`. If none is allowed, the variable isn't passed, with a note. Git's header needs `github.com` in `allowed_domains`. A host that `credentials` lists but `allowed_domains` doesn't allow is an error when the config loads, since smolvm refuses to create a machine that couldn't reach it.
 
 ## Network
 
