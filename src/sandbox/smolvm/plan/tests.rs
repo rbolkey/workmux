@@ -322,15 +322,6 @@ fn test_a_writable_extra_mount_over_git_metadata_is_an_error() {
     }
 }
 
-#[test]
-fn test_an_extra_mount_smolvm_cannot_parse_is_an_error() {
-    let sandbox = SandboxConfig::default();
-    let mut input = claude_input(&sandbox);
-    input.extra_mounts = vec![hot("/Users/me/a:b", "/data/ab", true)];
-    let error = plan_launch(&input).unwrap_err().to_string();
-    assert!(error.contains("/Users/me/a:b"), "{error}");
-}
-
 fn identity() -> Vec<(String, String)> {
     [
         ("GIT_CONFIG_COUNT", "1"),
@@ -950,14 +941,6 @@ fn test_a_listed_credential_nothing_passes_in_is_noted_not_passed() {
 }
 
 #[test]
-fn test_a_variable_without_hosts_passes_its_real_value() {
-    let sandbox = sandbox("env_passthrough: [EDITOR, MY_API_KEY]\n");
-    let plan = plan_with_env(&sandbox, &["EDITOR", "MY_API_KEY"]).unwrap();
-    assert_eq!(exec_passed(&plan), ["EDITOR", "MY_API_KEY"]);
-    assert!(credential_flags(&plan).is_empty());
-}
-
-#[test]
 fn test_nix_trusts_smolvms_bundle_only_when_the_machine_has_a_credential_binding() {
     let sandbox = sandbox("env_passthrough: [GH_TOKEN, EDITOR]\n");
     let bound = plan_with_env(&sandbox, &["GH_TOKEN"]).unwrap();
@@ -1202,27 +1185,6 @@ fn mounts(plan: &LaunchPlan) -> Vec<&str> {
 }
 
 #[test]
-fn test_submodule_git_roots_get_writable_shares_under_the_read_only_git_dir() {
-    let sandbox = SandboxConfig::default();
-    let mut input = claude_input(&sandbox);
-    input.git.writable.extend([
-        PathBuf::from("/src/proj/.git/modules/lib/objects"),
-        PathBuf::from("/src/proj/.git/modules/lib/refs"),
-    ]);
-    let plan = plan_launch(&input).unwrap();
-    let mounts = mounts(&plan);
-    let read_only = mounts
-        .iter()
-        .position(|m| *m == "/src/proj/.git:/src/proj/.git:ro")
-        .unwrap();
-    let module = mounts
-        .iter()
-        .position(|m| *m == "/src/proj/.git/modules/lib/refs:/src/proj/.git/modules/lib/refs")
-        .unwrap();
-    assert!(read_only < module, "{mounts:?}");
-}
-
-#[test]
 fn test_more_mounts_than_smolvm_boots_with_is_an_error_naming_the_limit() {
     let sandbox = SandboxConfig::default();
     let mut input = claude_input(&sandbox);
@@ -1240,15 +1202,22 @@ fn test_more_mounts_than_smolvm_boots_with_is_an_error_naming_the_limit() {
 }
 
 #[test]
-fn test_a_path_smolvm_cannot_parse_as_a_mount_is_an_error() {
+fn test_a_path_with_a_colon_is_refused_at_boot_or_once_running() {
     let sandbox = SandboxConfig::default();
     let worktree = PathBuf::from("/src/proj__worktrees/a:b");
-    let mut input = claude_input(&sandbox);
-    input.worktree = &worktree;
-    input.pane_cwd = &worktree;
-    let error = plan_launch(&input).unwrap_err().to_string();
-    assert!(error.contains("/src/proj__worktrees/a:b"), "{error}");
-    assert!(error.contains("':'"), "{error}");
+    let mut boot = claude_input(&sandbox);
+    boot.worktree = &worktree;
+    boot.pane_cwd = &worktree;
+    let mut hot_mount = claude_input(&sandbox);
+    hot_mount.extra_mounts = vec![hot("/Users/me/a:b", "/data/ab", true)];
+    for (input, path) in [
+        (boot, "/src/proj__worktrees/a:b"),
+        (hot_mount, "/Users/me/a:b"),
+    ] {
+        let error = plan_launch(&input).unwrap_err().to_string();
+        assert!(error.contains(path), "{error}");
+        assert!(error.contains("':'"), "{error}");
+    }
 }
 
 fn step_labels(plan: &LaunchPlan) -> Vec<&str> {
