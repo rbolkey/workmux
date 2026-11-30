@@ -220,15 +220,28 @@ impl Runner {
         use nix::fcntl::{Flock, FlockArg};
         std::fs::create_dir_all(&build.dir)
             .with_context(|| format!("Failed to create {}", build.dir.display()))?;
-        let lock_file = std::fs::OpenOptions::new()
+        let mut lock_file = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(&build.lock)
             .with_context(|| format!("Failed to open {}", build.lock.display()))?;
-        let _lock = Flock::lock(lock_file, FlockArg::LockExclusive)
-            .map_err(|(_, errno)| errno)
-            .with_context(|| format!("Failed to lock {}", build.lock.display()))?;
+        // Polled: a blocking flock resumes after a caught signal, so a
+        // hangup would wait out another pane's whole build.
+        let _lock = loop {
+            signals.check()?;
+            match Flock::lock(lock_file, FlockArg::LockExclusiveNonblock) {
+                Ok(lock) => break lock,
+                Err((file, nix::errno::Errno::EWOULDBLOCK)) => {
+                    lock_file = file;
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err((_, errno)) => {
+                    return Err(errno)
+                        .with_context(|| format!("Failed to lock {}", build.lock.display()));
+                }
+            }
+        };
         signals.check()?;
         if build.sidecar.exists() {
             info!(pack = %build.name, "pack built while waiting for its lock");
@@ -1166,6 +1179,36 @@ exit 0
             assert_eq!(Runner::from_env().run(&plan).unwrap(), 0);
             let calls = calls(log);
             assert!(!calls.iter().any(|c| c.contains("wm-pack-p")), "{calls:?}");
+        });
+    }
+
+    #[test]
+    fn test_a_hangup_while_waiting_for_the_pack_lock_ends_the_wait() {
+        const TEST: &str = "sandbox::smolvm::runner::tests::test_a_hangup_while_waiting_for_the_pack_lock_ends_the_wait";
+        with_fake_smolvm(TEST, "", "0", |log| {
+            use nix::fcntl::{Flock, FlockArg};
+            let dir = pack_dir(log);
+            std::fs::create_dir_all(&dir).unwrap();
+            // Another pane building the pack, for longer than the wait may
+            // take once hung up.
+            let lock = std::fs::File::create(dir.join("wm-pack-p.lock")).unwrap();
+            let held = Flock::lock(lock, FlockArg::LockExclusive).unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                unsafe { libc::kill(libc::getpid(), libc::SIGHUP) };
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                drop(held);
+            });
+            let started = std::time::Instant::now();
+            let plan = plan_with_pack(pack(&dir, PackWhen::BuildFirst));
+            let error = format!("{:#}", Runner::from_env().run(&plan).unwrap_err());
+            assert!(error.contains("hung up"), "{error}");
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(3),
+                "waited {:?} for the lock",
+                started.elapsed()
+            );
+            assert!(calls(log).is_empty(), "{:?}", calls(log));
         });
     }
 
