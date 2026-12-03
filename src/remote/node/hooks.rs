@@ -340,7 +340,14 @@ mod tests {
     #[test]
     fn container_dirs_cover_every_container_agent() {
         let names: Vec<&str> = CONTAINER_AGENTS.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, crate::sandbox::KNOWN_AGENTS);
+        // agy reads its hooks from ~/.gemini/config, which its container
+        // doesn't mount, so remote containers don't run it yet.
+        let known: Vec<&str> = crate::sandbox::KNOWN_AGENTS
+            .iter()
+            .copied()
+            .filter(|agent| *agent != "agy")
+            .collect();
+        assert_eq!(names, known);
         for (agent, dir) in container_dirs() {
             assert!(dir.is_some(), "{agent:?}");
         }
