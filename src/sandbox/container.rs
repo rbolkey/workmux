@@ -19,9 +19,10 @@ pub const DOCKERFILE_GEMINI: &str = include_str!("../../docker/Dockerfile.gemini
 pub const DOCKERFILE_OPENCODE: &str = include_str!("../../docker/Dockerfile.opencode");
 pub const DOCKERFILE_PI: &str = include_str!("../../docker/Dockerfile.pi");
 pub const DOCKERFILE_OMP: &str = include_str!("../../docker/Dockerfile.omp");
+pub const DOCKERFILE_AGY: &str = include_str!("../../docker/Dockerfile.agy");
 
 /// Known agents that have pre-built images.
-pub const KNOWN_AGENTS: &[&str] = &["claude", "codex", "gemini", "opencode", "pi", "omp"];
+pub const KNOWN_AGENTS: &[&str] = &["claude", "codex", "gemini", "opencode", "pi", "omp", "agy"];
 
 /// Get the agent-specific Dockerfile content, or None for unknown agents.
 pub fn dockerfile_for_agent(agent: &str) -> Option<&'static str> {
@@ -32,6 +33,7 @@ pub fn dockerfile_for_agent(agent: &str) -> Option<&'static str> {
         "opencode" => Some(DOCKERFILE_OPENCODE),
         "pi" => Some(DOCKERFILE_PI),
         "omp" => Some(DOCKERFILE_OMP),
+        "agy" => Some(DOCKERFILE_AGY),
         _ => None,
     }
 }
@@ -2274,6 +2276,26 @@ mod tests {
         assert!(dockerfile_for_agent("opencode").is_some());
         assert!(dockerfile_for_agent("pi").is_some());
         assert!(dockerfile_for_agent("omp").is_some());
+        assert!(dockerfile_for_agent("agy").is_some());
+    }
+
+    #[test]
+    fn test_every_known_agent_has_a_dockerfile() {
+        assert!(KNOWN_AGENTS.contains(&"agy"));
+        for agent in KNOWN_AGENTS {
+            assert!(dockerfile_for_agent(agent).is_some(), "{agent}");
+        }
+    }
+
+    #[test]
+    fn test_agy_dockerfile_installs_a_pinned_version_on_the_base() {
+        let dockerfile = dockerfile_for_agent("agy").unwrap();
+        assert!(
+            dockerfile.starts_with("ARG BASE=ghcr.io/raine/workmux-sandbox:base\nFROM ${BASE}\n")
+        );
+        assert!(dockerfile.contains("ARG AGY_VERSION=1.5.13-5999302598852608\n"));
+        assert!(dockerfile.contains("sha256sum -c"));
+        assert!(dockerfile.contains("agy --version"));
     }
 
     #[test]
