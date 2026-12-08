@@ -6,9 +6,9 @@ FROM ${BASE}
 # latest release and takes no version, so this fetches the release tarball
 # directly and checks it against the SHA-256 recorded here. Bump the version
 # and both hashes together; nixpkgs' antigravity-cli lists all three.
-ARG AGY_VERSION=1.5.13-5999302598852608
-ARG AGY_SHA256_ARM64=36596ad8038531fd75f0e97b5ba8967a30f2fd67f8d9c61959d2e4761d7b215f
-ARG AGY_SHA256_X64=7fa9cc6df0d09562693d637c406a86c1b0f52ab3364714b1fd2d79cc6060d4b2
+ARG AGY_VERSION=1.5.21-5949881047711744
+ARG AGY_SHA256_ARM64=fa6cd1177e5e7cf4efe8cd558fcde7a4d19712c8ba8bb037c06a410b4636ccbe
+ARG AGY_SHA256_X64=2b2e6e4588bc9fb9da83f369fc4e0f40a412c18cc743f0bb8255c317e9e879ef
 
 ARG CACHE_BUST=1
 
