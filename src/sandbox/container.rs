@@ -2293,7 +2293,7 @@ mod tests {
         assert!(
             dockerfile.starts_with("ARG BASE=ghcr.io/raine/workmux-sandbox:base\nFROM ${BASE}\n")
         );
-        assert!(dockerfile.contains("ARG AGY_VERSION=1.5.13-5999302598852608\n"));
+        assert!(dockerfile.contains("ARG AGY_VERSION=1.5.21-5949881047711744\n"));
         assert!(dockerfile.contains("sha256sum -c"));
         assert!(dockerfile.contains("agy --version"));
     }
