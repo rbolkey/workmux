@@ -303,6 +303,35 @@ fn test_hot_mounts_dont_count_against_the_boot_limit() {
 }
 
 #[test]
+fn test_an_extra_mount_over_the_repository_boots_before_the_shares_inside_it() {
+    // Mounted once the machine runs, it would hide the writable git shares.
+    let sandbox = SandboxConfig::default();
+    let mut input = claude_input(&sandbox);
+    input.extra_mounts = vec![
+        hot("/Users/me/notes", "/Users/me/notes", true),
+        hot("/src/proj", "/src/proj", true),
+        hot("/src", "/src", true),
+    ];
+    let plan = plan_launch(&input).unwrap();
+    let boot = mounts(&plan);
+    assert_eq!(
+        boot[..4],
+        [
+            "/src:/src:ro",
+            "/src/proj:/src/proj:ro",
+            "/src/proj__worktrees/feat:/src/proj__worktrees/feat",
+            "/src/proj/.git:/src/proj/.git:ro",
+        ]
+    );
+    assert_eq!(boot.len(), 10);
+    let added: Vec<_> = hot_mounts(&plan)
+        .into_iter()
+        .map(|args| args.last().unwrap().clone())
+        .collect();
+    assert_eq!(added, ["/Users/me/notes:/Users/me/notes:ro"]);
+}
+
+#[test]
 fn test_a_writable_extra_mount_over_git_metadata_is_an_error() {
     let sandbox = SandboxConfig::default();
     for guest in [
@@ -1688,4 +1717,93 @@ fn test_a_forced_toolchain_the_default_branch_lacks_installs_nix_and_warms_nothi
             "pack the base machine",
         ]
     );
+}
+
+/// Runs `smolvm` and panics with its output unless it succeeds.
+fn smolvm(args: &[String]) -> String {
+    let output = std::process::Command::new("smolvm")
+        .args(args)
+        .output()
+        .expect("smolvm runs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "smolvm {args:?}: {text}");
+    text
+}
+
+/// Deletes the machine however the test ends.
+struct MachineGuard(String);
+
+impl Drop for MachineGuard {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("smolvm")
+            .args(&delete_machine(&self.0).args)
+            .output();
+    }
+}
+
+#[test]
+#[ignore = "boots a smol machine: needs smolvm and the alpine/git image"]
+fn test_a_guest_commits_under_a_read_only_extra_mount_over_the_repository() {
+    // The plan's mounts, in its order, on a real machine; an image with git
+    // stands in for the pack.
+    use crate::test_support::run_git;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let repo = root.join("proj");
+    let worktree = root.join("proj__worktrees/feat");
+    std::fs::create_dir(&repo).unwrap();
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    run_git(&repo, &["init", "-q", "-b", "main"]);
+    run_git(
+        &repo,
+        &[
+            &identity[..],
+            &["commit", "-q", "--allow-empty", "-m", "init"],
+        ]
+        .concat(),
+    );
+    let worktree_arg = worktree.to_str().unwrap();
+    run_git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "feat", worktree_arg],
+    );
+
+    let sandbox = SandboxConfig::default();
+    let mut input = claude_input(&sandbox);
+    input.worktree = &worktree;
+    input.pane_cwd = &worktree;
+    input.machine = format!("wm-test-guest-commit-{}", std::process::id());
+    input.agent_config_dir = None;
+    input.claude_config_dir = None;
+    input.git = crate::sandbox::smolvm::git::gather(&worktree).unwrap();
+    input.extra_mounts = vec![Mount::at(&repo, true)];
+
+    let machine = &input.machine;
+    let _guard = MachineGuard(machine.clone());
+    let mut create = words(&["machine", "create", "--name", machine, "-I", "alpine/git"]);
+    for mount in boot_mounts(&input).unwrap() {
+        create.extend(["-v".to_string(), mount.volume()]);
+    }
+    smolvm(&create);
+    smolvm(&words(&["machine", "start", "--name", machine]));
+    for mount in super::hot_mounts(&input).unwrap() {
+        smolvm(&mount_add(machine, &mount).args);
+    }
+    let mut commit = words(&["machine", "exec", "--name", machine, "-u", "501:20"]);
+    commit.extend(["-w".to_string(), worktree.display().to_string()]);
+    commit.extend(words(&["-e", "HOME=/tmp", "--", "git"]));
+    commit.extend(words(&identity));
+    commit.extend(words(&["commit", "--allow-empty", "-m", "from the guest"]));
+    smolvm(&commit);
+
+    let log = crate::git::unattended_git(Some(&worktree))
+        .unwrap()
+        .args(["log", "-1", "--format=%s"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&log.stdout), "from the guest\n");
 }
