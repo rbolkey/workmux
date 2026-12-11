@@ -53,7 +53,8 @@ pub enum StepKind {
     CreateMachine,
     StartMachine,
     /// Mount a directory into the running machine (shims, `extra_mounts`):
-    /// hot mounts don't count against the mounts smolvm boots with.
+    /// hot mounts don't count against the mounts smolvm boots with, but hide
+    /// any boot mount inside them.
     MountDirectory,
 }
 
@@ -284,8 +285,32 @@ fn create_args(
 }
 
 /// The mounts the machine boots with, checked against smolvm's limits: the
-/// worktree, the git metadata and the agent's config directories.
+/// worktree, the git metadata and the agent's config directories, after the
+/// `extra_mounts` that contain any of them.
 fn boot_mounts(input: &LaunchInput) -> Result<Vec<Mount>> {
+    let core = core_boot_mounts(input);
+    let mut mounts: Vec<Mount> = input
+        .extra_mounts
+        .iter()
+        .filter(|extra| contains_any(extra, &core))
+        .cloned()
+        .collect();
+    // Each mount must come before the ones inside it.
+    mounts.sort_by_key(|mount| mount.guest.components().count());
+    mounts.extend(core);
+    check_mounts(&mounts)?;
+    Ok(mounts)
+}
+
+/// Whether `outer` would hide one of `mounts` if mounted after it.
+fn contains_any(outer: &Mount, mounts: &[Mount]) -> bool {
+    mounts
+        .iter()
+        .any(|mount| mount.guest.starts_with(&outer.guest))
+}
+
+/// The mounts every machine boots with.
+fn core_boot_mounts(input: &LaunchInput) -> Vec<Mount> {
     // At workstation paths, unless noted. The read-only `.git` comes before
     // the writable shares inside it.
     let mut mounts = vec![
@@ -301,12 +326,11 @@ fn boot_mounts(input: &LaunchInput) -> Result<Vec<Mount>> {
     {
         mounts.push(Mount::new(dir, GUEST_CLAUDE_CONFIG_DIR, false));
     }
-    check_mounts(&mounts)?;
-    Ok(mounts)
+    mounts
 }
 
-/// The mounts added once the machine runs: shims, the dev build and
-/// `extra_mounts`.
+/// The mounts added once the machine runs: shims, the dev build and the
+/// `extra_mounts` that contain no boot mount.
 fn hot_mounts(input: &LaunchInput) -> Result<Vec<Mount>> {
     let mut hot_mounts = Vec::new();
     if let Some(shims) = &input.shims {
@@ -316,6 +340,7 @@ fn hot_mounts(input: &LaunchInput) -> Result<Vec<Mount>> {
         hot_mounts.push(Mount::new(dev_build, GUEST_DEV_BUILD_DIR, true));
     }
     let dot_git = input.worktree.join(".git");
+    let core = core_boot_mounts(input);
     for mount in &input.extra_mounts {
         if !mount.read_only {
             let guest = &mount.guest;
@@ -330,7 +355,9 @@ fn hot_mounts(input: &LaunchInput) -> Result<Vec<Mount>> {
                 );
             }
         }
-        hot_mounts.push(mount.clone());
+        if !contains_any(mount, &core) {
+            hot_mounts.push(mount.clone());
+        }
     }
     for mount in &hot_mounts {
         check_mount_paths(mount)?;
@@ -511,7 +538,8 @@ fn check_mounts(mounts: &[Mount]) -> Result<()> {
     if mounts.len() > MAX_BOOT_MOUNTS {
         bail!(
             "This smol machine needs {} mounts, but smolvm boots with at most \
-             {MAX_BOOT_MOUNTS} mounts. Submodules add mounts (shims and extra_mounts \
+             {MAX_BOOT_MOUNTS} mounts. Submodules add mounts, as do extra_mounts that \
+             contain the worktree or its Git metadata (shims and other extra_mounts \
              are mounted after boot and don't count); remove some, or use another \
              sandbox.backend.",
             mounts.len()
