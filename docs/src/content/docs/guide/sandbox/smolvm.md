@@ -259,7 +259,7 @@ Sandboxed Claude panes start logged in, and the agent sees only a placeholder in
 
 ### A placeholder in the agent's conversation
 
-smolvm checks every request to a credential's hosts, body included, and refuses one that carries more than one placeholder or a placeholder for another host. The agent's own requests carry its conversation. Once a placeholder appears in it, for example in the output of `env` or of a git config that holds one, every later request from that session fails with `403 smolvm credentials: a request may carry one placeholder` (measured on smolvm 1.36.1). Logging in again doesn't help. Start a new session, and keep placeholders out of files and output the agent is likely to read.
+Use smolvm 1.40.5 or later. Before 1.40.1, smolvm counted placeholders in a request's body too, and refused a request to a credential's hosts with more than one placeholder or another host's. The agent's own requests carry its conversation. Once a placeholder appeared in it, for example in the output of `env` or of a git config that holds one, every later request from that session failed with `403 smolvm credentials: a request may carry one placeholder`, and logging in again didn't help. smolvm 1.40.1 forwards placeholder text in a body that isn't a form as written, and 1.40.5 counts only whole placeholders.
 
 ### Login files
 
