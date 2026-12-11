@@ -257,6 +257,10 @@ sandbox:
 
 Sandboxed Claude panes start logged in, and the agent sees only a placeholder in `CLAUDE_CODE_OAUTH_TOKEN`. Claude prefers the token to a stored login.
 
+### A placeholder in the agent's conversation
+
+smolvm checks every request to a credential's hosts, body included, and refuses one that carries more than one placeholder or a placeholder for another host. The agent's own requests carry its conversation. Once a placeholder appears in it, for example in the output of `env` or of a git config that holds one, every later request from that session fails with `403 smolvm credentials: a request may carry one placeholder` (measured on smolvm 1.36.1). Logging in again doesn't help. Start a new session, and keep placeholders out of files and output the agent is likely to read.
+
 ### Login files
 
 Some agents keep their login in their config directory: Claude's `.credentials.json`, `auth.json` for Codex, OpenCode and Pi, and Gemini's `oauth_creds.json`. That directory is mounted, so the agent in the VM can read the login. To keep the login out, use a token variable and a config directory without the file (see [`agent_config_dir`](/guide/sandbox/features/#custom-config-directory)).
