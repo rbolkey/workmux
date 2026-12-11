@@ -319,7 +319,7 @@ The `.git` root is read-only, so git operations that rewrite `packed-refs` fail 
 
 - **Linked worktrees only.** smolvm sandboxes run in linked worktrees, such as those `workmux add` creates. The main worktree is refused, because its `.git` directory would be writable to the agent. A coordinator agent on the main branch therefore runs on the host, or in a worktree of its own.
 - **Directories only.** smolvm mounts directories, so a file in `extra_mounts` is an error, and `excluded_files` is refused.
-- **11 mounts at boot.** A machine boots with at most 11 mounts, and a usual layout takes 8 or 9. Submodules add shares and can go over the limit, which is an error. Shims and `extra_mounts` are mounted after start and don't count.
+- **11 mounts at boot.** A machine boots with at most 11 mounts, and a usual layout takes 8 or 9. Submodules add shares and can go over the limit, which is an error. Shims and `extra_mounts` are mounted after start and don't count, except an extra mount that contains the worktree or the repository: it boots before them, so it doesn't hide them, and it counts.
 - **No `:` in paths.** A mounted path containing `:` is refused.
 - **Hostnames only in `allowed_domains`.** Under `policy: deny`, each entry must be a hostname of letters, digits and hyphens, or `*.domain`, as smolvm's allowlist takes them; anything else is an error when the config loads.
 - **Path length.** smolvm passes the boot mounts on the guest's 2048-byte kernel command line, and a usual layout repeats the repository's path in six of them. Keep the main repository's path under about 120 characters, less with long worktree names or submodules. Over the limit, the pane shows smolvm's `Invalid kernel command line … too long`; move the repository to a shorter path.
