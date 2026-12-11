@@ -1,0 +1,32 @@
+ARG BASE=ghcr.io/raine/workmux-sandbox:base
+FROM ${BASE}
+
+# Antigravity CLI release, as <semver>-<build> in its download path. Google's
+# install script (antigravity.google/cli/install.sh) always installs the
+# latest release and takes no version, so this fetches the release tarball
+# directly and checks it against the SHA-256 recorded here. Bump the version
+# and both hashes together; nixpkgs' antigravity-cli lists all three.
+ARG AGY_VERSION=1.5.21-5949881047711744
+ARG AGY_SHA256_ARM64=fa6cd1177e5e7cf4efe8cd558fcde7a4d19712c8ba8bb037c06a410b4636ccbe
+ARG AGY_SHA256_X64=2b2e6e4588bc9fb9da83f369fc4e0f40a412c18cc743f0bb8255c317e9e879ef
+
+ARG CACHE_BUST=1
+
+# The tarball holds a single `antigravity` binary. It lands in a root-owned
+# path, reachable by an arbitrary non-root UID (--user uid:gid), where agy's
+# background self-update cannot replace it, so the image keeps the pinned
+# version.
+RUN case "$(uname -m)" in \
+        aarch64|arm64) DIR=linux-arm ASSET=cli_linux_arm64.tar.gz SHA256="$AGY_SHA256_ARM64" ;; \
+        x86_64|amd64) DIR=linux-x64 ASSET=cli_linux_x64.tar.gz SHA256="$AGY_SHA256_X64" ;; \
+        *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;; \
+    esac && \
+    mkdir /tmp/agy-install && cd /tmp/agy-install && \
+    curl -fsSLo "$ASSET" \
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}/${DIR}/${ASSET}" && \
+    echo "${SHA256}  ${ASSET}" | sha256sum -c - && \
+    mkdir -p /opt/agy && \
+    tar xzf "$ASSET" --no-same-owner -C /opt/agy antigravity && \
+    cd / && rm -rf /tmp/agy-install && \
+    ln -s /opt/agy/antigravity /usr/local/bin/agy && \
+    agy --version
