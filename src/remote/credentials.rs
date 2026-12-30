@@ -324,7 +324,9 @@ mod tests {
 
     #[test]
     fn every_known_agent_has_a_login() {
-        for agent in crate::sandbox::KNOWN_AGENTS {
+        // Remote executions don't run agy yet: its hooks and login live
+        // outside the directory its container mounts.
+        for agent in crate::sandbox::KNOWN_AGENTS.iter().filter(|a| **a != "agy") {
             assert!(agent_auth(agent).is_ok(), "{agent}");
         }
         let err = agent_auth("cursor").err().unwrap().to_string();

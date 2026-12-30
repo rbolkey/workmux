@@ -837,6 +837,17 @@ pub trait Multiplexer: Send + Sync {
                                     working_dir,
                                 )
                             }
+                            crate::config::SandboxBackend::Smolvm => {
+                                crate::sandbox::wrap_for_smolvm(
+                                    &command_to_wrap,
+                                    &resolved,
+                                    config,
+                                    task_agent,
+                                    options.sandbox_supervisor,
+                                    wt_root,
+                                    working_dir,
+                                )
+                            }
                             crate::config::SandboxBackend::Lima => {
                                 // The supervisor resolves the VM name itself. A missing
                                 // name means the VM was never booted.
